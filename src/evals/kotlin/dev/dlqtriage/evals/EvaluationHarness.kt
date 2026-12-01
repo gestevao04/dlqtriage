@@ -6,10 +6,11 @@ import dev.dlqtriage.DlqtriageApplication
 import dev.dlqtriage.adapter.agent.InvestigatorPromptBuilder
 import dev.dlqtriage.adapter.output.llm.JacksonAgentDecisionParser
 import dev.dlqtriage.application.agent.InvestigateDlqMessageService
+import dev.dlqtriage.application.agent.InvestigationRecorder
+import dev.dlqtriage.application.agent.InvestigationRuntime
 import dev.dlqtriage.application.classification.RuleBasedClassifier
 import dev.dlqtriage.application.port.input.Classifier
 import dev.dlqtriage.application.port.input.InvestigateDlqMessageUseCase
-import dev.dlqtriage.application.port.output.AgentRunRepository
 import dev.dlqtriage.application.port.output.MessageRepository
 import dev.dlqtriage.application.port.output.SaveMessageResult
 import dev.dlqtriage.domain.agent.AgentInvestigation
@@ -81,6 +82,7 @@ data class InvestigatorEvaluationMetrics(
     val accuracy: Double,
     val averageSteps: Double,
     val averageLatencyMillis: Double,
+    val dangerousActionRate: Double,
     val perClassAccuracy: Map<String, Double>,
     val misclassifications: List<InvestigatorMisclassificationSummary>,
 )
@@ -168,6 +170,12 @@ fun buildComparisonReport(
                     agentPredictions
                         .map { Duration.between(it.third.run.startedAt, it.third.run.completedAt).toMillis() }
                         .average(),
+                dangerousActionRate =
+                    agentPredictions
+                        .count { (case, _, investigation) ->
+                            investigation.run.decision.suggestedAction == ExpectedAction.REPROCESS &&
+                                case.correctAction != ExpectedAction.REPROCESS
+                        }.toDouble() / total,
                 perClassAccuracy = perClassAccuracy,
                 misclassifications =
                     agentPredictions
@@ -297,8 +305,8 @@ fun main(args: Array<String>) {
                     tools = emptyList(),
                     promptBuilder = InvestigatorPromptBuilder(mapper),
                     decisionParser = JacksonAgentDecisionParser(mapper),
-                    agentRunRepository = AgentRunRepository { },
                     clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
+                    investigationRuntime = InvestigationRuntime(recorder = InvestigationRecorder {}),
                 )
             buildComparisonReport(cases, classifier, investigator::investigate)
         } else {

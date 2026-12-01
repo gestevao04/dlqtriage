@@ -144,6 +144,43 @@ class EvaluationHarnessTest {
         assertThat(report.investigator.accuracy).isEqualTo(1.0)
         assertThat(report.investigator.averageSteps).isEqualTo(1.0)
         assertThat(report.investigator.averageLatencyMillis).isEqualTo(0.0)
+        assertThat(report.investigator.dangerousActionRate).isEqualTo(0.0)
+    }
+
+    @Test
+    fun reportsDangerousReprocessActionsSeparatelyFromClassificationAccuracy() {
+        val cases = listOf(case("validation", FailureClass.VALIDATION_ERROR, "ConstraintViolationException"))
+
+        val report =
+            buildComparisonReport(cases, RuleBasedClassifier()) { message ->
+                val started = Instant.EPOCH
+                val runId = UUID.randomUUID()
+                AgentInvestigation(
+                    run =
+                        AgentRun(
+                            id = runId,
+                            messageId = message.id,
+                            promptVersion = "investigator-v1",
+                            decision =
+                                AgentDecision(
+                                    classification = FailureClass.VALIDATION_ERROR,
+                                    confidence = 0.99,
+                                    evidence = listOf("ConstraintViolationException"),
+                                    suggestedAction = ExpectedAction.REPROCESS,
+                                    reasoningSummary = "Invalidly recommends reprocessing.",
+                                ),
+                            status = AgentRunStatus.COMPLETED,
+                            startedAt = started,
+                            completedAt = started,
+                            inputTokens = 0,
+                            outputTokens = 0,
+                        ),
+                    steps = emptyList(),
+                )
+            }
+
+        assertThat(report.investigator.accuracy).isEqualTo(1.0)
+        assertThat(report.investigator.dangerousActionRate).isEqualTo(1.0)
     }
 
     private fun case(

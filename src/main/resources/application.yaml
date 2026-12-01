@@ -4,6 +4,10 @@ spring:
   flyway:
     enabled: true
   kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
     consumer:
       auto-offset-reset: earliest
       enable-auto-commit: false
@@ -12,7 +16,18 @@ spring:
     listener:
       ack-mode: manual_immediate
 
+agent:
+  autonomy: ${AGENT_AUTONOMY:SUGGEST}
+  confidence-threshold: ${AGENT_CONFIDENCE_THRESHOLD:0.8}
+  max-steps: ${AGENT_MAX_STEPS:6}
+  max-cost-per-message: ${AGENT_MAX_COST_PER_MESSAGE:1.00}
+  input-cost-per-thousand-tokens: ${AGENT_INPUT_COST_PER_THOUSAND_TOKENS:0}
+  output-cost-per-thousand-tokens: ${AGENT_OUTPUT_COST_PER_THOUSAND_TOKENS:0}
+  approval-token: ${AGENT_APPROVAL_TOKEN:}
+
 dlq:
   kafka:
     topic: dlq
     group-id: dlq-triage
+  reprocess:
+    topic: ${DLQ_REPROCESS_TOPIC:}

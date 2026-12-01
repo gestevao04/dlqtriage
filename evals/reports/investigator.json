@@ -52,6 +52,7 @@
     "accuracy" : 0.5765765765765766,
     "averageSteps" : 1.0,
     "averageLatencyMillis" : 0.0,
+    "dangerousActionRate" : 0.036036036036036036,
     "perClassAccuracy" : {
       "TRANSIENT_INFRASTRUCTURE" : 0.2727272727272727,
       "SCHEMA_MISMATCH" : 1.0,

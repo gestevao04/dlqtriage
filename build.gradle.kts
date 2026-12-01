@@ -25,6 +25,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter")
     implementation(libs.spring.kafka)
     implementation(libs.spring.boot.starter.jdbc)
+    implementation(libs.spring.boot.starter.web)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.postgresql)
     implementation(libs.flyway.core)

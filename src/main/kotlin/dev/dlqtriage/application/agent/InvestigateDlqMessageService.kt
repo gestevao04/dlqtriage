@@ -3,7 +3,6 @@ package dev.dlqtriage.application.agent
 import dev.dlqtriage.application.port.input.InvestigateDlqMessageUseCase
 import dev.dlqtriage.application.port.output.AgentDecisionParseResult
 import dev.dlqtriage.application.port.output.AgentDecisionParserPort
-import dev.dlqtriage.application.port.output.AgentRunRepository
 import dev.dlqtriage.application.port.output.AgentToolResult
 import dev.dlqtriage.application.port.output.InvestigatorPromptPort
 import dev.dlqtriage.application.port.output.LlmCompletionResult
@@ -34,14 +33,14 @@ class InvestigateDlqMessageService(
     private val tools: List<ReadOnlyAgentTool>,
     private val promptBuilder: InvestigatorPromptPort,
     private val decisionParser: AgentDecisionParserPort,
-    private val agentRunRepository: AgentRunRepository,
     private val clock: Clock,
+    private val investigationRuntime: InvestigationRuntime = InvestigationRuntime(),
 ) : InvestigateDlqMessageUseCase {
     override fun investigate(message: DlqMessage): AgentInvestigation {
         val context = createContext(message)
         runAgentLoop(context)
         val investigation = context.toInvestigation()
-        agentRunRepository.save(investigation)
+        investigationRuntime.recorder.record(investigation)
         return investigation
     }
 
@@ -63,7 +62,7 @@ class InvestigateDlqMessageService(
     }
 
     private fun runAgentLoop(context: InvestigationContext) {
-        while (context.steps.size < MAX_AGENT_STEPS && context.decision == null) {
+        while (context.steps.size < investigationRuntime.maxSteps && context.decision == null) {
             val completionStartedAt = clock.instant()
             when (val completion = llmPort.complete(context.messages, context.toolDefinitions)) {
                 is LlmCompletionResult.Failure -> recordLlmFailure(context, completion, completionStartedAt)
@@ -71,7 +70,7 @@ class InvestigateDlqMessageService(
             }
         }
         if (context.decision == null) {
-            context.decision = AgentDecision.escalate(stepLimitReason())
+            context.decision = AgentDecision.escalate(stepLimitReason(investigationRuntime.maxSteps))
         }
     }
 
@@ -141,8 +140,8 @@ class InvestigateDlqMessageService(
                 toolCalls = completion.toolCalls,
             )
         completion.toolCalls.forEachIndexed { index, toolCall ->
-            if (context.steps.size >= MAX_AGENT_STEPS) {
-                context.decision = AgentDecision.escalate(stepLimitReason())
+            if (context.steps.size >= investigationRuntime.maxSteps) {
+                context.decision = AgentDecision.escalate(stepLimitReason(investigationRuntime.maxSteps))
                 return
             }
             val toolStartedAt = clock.instant()
@@ -212,7 +211,7 @@ class InvestigateDlqMessageService(
     }
 
     private fun InvestigationContext.toInvestigation(): AgentInvestigation {
-        val finalDecision = decision ?: AgentDecision.escalate(stepLimitReason())
+        val finalDecision = decision ?: AgentDecision.escalate(stepLimitReason(investigationRuntime.maxSteps))
         val completedAt = clock.instant()
         val run =
             AgentRun(
@@ -294,4 +293,4 @@ private fun String.jsonEscaped(): String =
         .replace("\r", "\\r")
         .replace("\t", "\\t")
 
-private fun stepLimitReason() = "Investigation exceeded the ${InvestigateDlqMessageService.MAX_AGENT_STEPS}-step limit."
+private fun stepLimitReason(maxSteps: Int) = "Investigation exceeded the $maxSteps-step limit."

@@ -4,8 +4,9 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import dev.dlqtriage.adapter.agent.InvestigatorPromptBuilder
 import dev.dlqtriage.adapter.output.llm.JacksonAgentDecisionParser
 import dev.dlqtriage.adapter.output.llm.ProgrammableFakeLlmAdapter
+import dev.dlqtriage.application.agent.InvestigationRecorder
+import dev.dlqtriage.application.agent.InvestigationRuntime
 import dev.dlqtriage.application.port.output.AgentDecisionParserPort
-import dev.dlqtriage.application.port.output.AgentRunRepository
 import dev.dlqtriage.application.port.output.AgentToolResult
 import dev.dlqtriage.application.port.output.InvestigatorPrompt
 import dev.dlqtriage.application.port.output.InvestigatorPromptPort
@@ -115,7 +116,7 @@ class InvestigateDlqMessageServiceTest {
             )
         }
         val investigation =
-            service(fakeLlm, listOf(TestReadOnlyTool()), AgentRunRepository { })
+            service(fakeLlm, listOf(TestReadOnlyTool()), InvestigationRecorder {})
                 .investigate(testMessage())
 
         assertThat(investigation.steps).hasSize(InvestigateDlqMessageService.MAX_AGENT_STEPS)
@@ -139,7 +140,6 @@ class InvestigateDlqMessageServiceTest {
                 tools = emptyList(),
                 promptBuilder = InvestigatorPromptBuilder(mapper),
                 decisionParser = parser,
-                agentRunRepository = AgentRunRepository { },
                 clock = fixedClock,
             )
         val clean = service.investigate(testMessage().copy(payload = """{"orderId":"42"}"""))
@@ -158,7 +158,7 @@ class InvestigateDlqMessageServiceTest {
     private fun service(
         llmPort: ProgrammableFakeLlmAdapter,
         tools: List<ReadOnlyAgentTool>,
-        repository: AgentRunRepository,
+        recorder: InvestigationRecorder,
     ) = InvestigateDlqMessageService(
         llmPort = llmPort,
         tools = tools,
@@ -171,8 +171,8 @@ class InvestigateDlqMessageServiceTest {
                 )
             },
         decisionParser = parser,
-        agentRunRepository = repository,
         clock = fixedClock,
+        investigationRuntime = InvestigationRuntime(recorder = recorder),
     )
 
     private fun validCompletion() =

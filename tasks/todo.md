@@ -45,16 +45,16 @@ Convention: `[ ] Spec NNN — description`. Detail lives in the spec.
 - [x] Spec 003 — run lint and tests
 
 ## Spec 004 — Guardrails and actions
-- [ ] Spec 004 — migration V4 `decision` / `approval`
-- [ ] Spec 004 — `GuardrailPolicy` + decision table
-- [ ] Spec 004 — configurable step and cost limits
-- [ ] Spec 004 — idempotent `ReprocessPort` + `ExecuteActionUseCase`
-- [ ] Spec 004 — approval flow (REST + token)
-- [ ] Spec 004 — decision audit
-- [ ] Spec 004 — measure dangerous-action rate in the harness
-- [ ] Spec 004 — write tests (including property test)
-- [ ] Spec 004 — review acceptance criteria
-- [ ] Spec 004 — run lint and tests
+- [x] Spec 004 — migration V4 `decision` / `approval`
+- [x] Spec 004 — `GuardrailPolicy` + decision table
+- [x] Spec 004 — configurable step and cost limits
+- [x] Spec 004 — idempotent `ReprocessPort` + `ExecuteActionUseCase`
+- [x] Spec 004 — approval flow (REST + token)
+- [x] Spec 004 — decision audit
+- [x] Spec 004 — measure dangerous-action rate in the harness
+- [x] Spec 004 — write tests (including property test)
+- [ ] Spec 004 — review acceptance criteria (blocked: `specs/004-guardrails-and-actions.md` contains Spec 005 draft text)
+- [x] Spec 004 — run lint and tests
 
 ## Spec 005 — Observability
 - [ ] Spec 005 — tracing per message/step/tool

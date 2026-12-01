@@ -1,12 +1,23 @@
 package dev.dlqtriage.adapter.output.persistence
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import dev.dlqtriage.adapter.agent.InvestigatorPromptBuilder
 import dev.dlqtriage.adapter.output.llm.JacksonAgentDecisionParser
 import dev.dlqtriage.adapter.output.llm.ProgrammableFakeLlmAdapter
 import dev.dlqtriage.application.agent.InvestigateDlqMessageService
+import dev.dlqtriage.application.agent.InvestigationRecorder
+import dev.dlqtriage.application.agent.InvestigationRuntime
 import dev.dlqtriage.application.port.output.LlmCompletionResult
 import dev.dlqtriage.application.port.output.SimilarFailureQuery
+import dev.dlqtriage.domain.agent.AgentDecision
+import dev.dlqtriage.domain.agent.AgentInvestigation
+import dev.dlqtriage.domain.agent.AgentRun
+import dev.dlqtriage.domain.agent.AgentRunStatus
+import dev.dlqtriage.domain.agent.GuardrailDecision
+import dev.dlqtriage.domain.agent.GuardrailStatus
+import dev.dlqtriage.domain.classification.ExpectedAction
+import dev.dlqtriage.domain.classification.FailureClass
 import dev.dlqtriage.domain.ingestion.DlqMessage
 import dev.dlqtriage.domain.ingestion.DlqMessageId
 import dev.dlqtriage.domain.ingestion.DlqMessageStatus
@@ -20,6 +31,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -81,17 +93,7 @@ class PostgresAgentRunRepositoryIntegrationTest {
                 outputTokens = EXPECTED_OUTPUT_TOKENS,
             ),
         )
-        val service =
-            InvestigateDlqMessageService(
-                llmPort = fakeLlm,
-                tools = emptyList(),
-                promptBuilder = InvestigatorPromptBuilder(mapper),
-                decisionParser = JacksonAgentDecisionParser(mapper),
-                agentRunRepository = PostgresAgentRunRepository(jdbcTemplate, mapper),
-                clock = Clock.systemUTC(),
-            )
-
-        val investigation = service.investigate(message)
+        val investigation = investigator(fakeLlm, mapper).investigate(message)
         val persistedRun =
             jdbcTemplate.queryForMap(
                 """
@@ -166,6 +168,64 @@ class PostgresAgentRunRepositoryIntegrationTest {
         assertThat(classOnlyMatches).hasSize(1)
     }
 
+    @Test
+    fun persistsApprovalAndAllowsOnlyOneExecutionClaim() {
+        val message = testMessage()
+        PostgresMessageRepository(jdbcTemplate).save(message)
+        val runId = UUID.randomUUID()
+        val startedAt = Instant.now()
+        val investigation =
+            AgentInvestigation(
+                run =
+                    AgentRun(
+                        id = runId,
+                        messageId = message.id,
+                        promptVersion = "investigator-v1",
+                        decision =
+                            AgentDecision(
+                                classification = FailureClass.TRANSIENT_INFRASTRUCTURE,
+                                confidence = 0.95,
+                                evidence = listOf("Socket timeout"),
+                                suggestedAction = ExpectedAction.REPROCESS,
+                                reasoningSummary = "Transient failure.",
+                            ),
+                        status = AgentRunStatus.COMPLETED,
+                        startedAt = startedAt,
+                        completedAt = startedAt,
+                        inputTokens = 12,
+                        outputTokens = 4,
+                    ),
+                steps = emptyList(),
+            )
+        PostgresAgentRunRepository(jdbcTemplate, jacksonObjectMapper()).save(investigation)
+        val decisionId = UUID.randomUUID()
+        val decisionRepository = PostgresDecisionRepository(jdbcTemplate)
+        decisionRepository.save(
+            GuardrailDecision(
+                id = decisionId,
+                agentRunId = runId,
+                messageId = message.id,
+                action = ExpectedAction.REPROCESS,
+                status = GuardrailStatus.AWAITING_APPROVAL,
+                estimatedCost = BigDecimal("0.001"),
+                reason = "Requires human approval.",
+                createdAt = startedAt,
+            ),
+            createApproval = true,
+        )
+        val approvalRepository = PostgresApprovalRepository(jdbcTemplate)
+        val pending = approvalRepository.findPending().single()
+
+        assertThat(pending.decisionId).isEqualTo(decisionId)
+        assertThat(approvalRepository.approve(pending.approvalId)?.status)
+            .isEqualTo(GuardrailStatus.REPROCESSING)
+        assertThat(approvalRepository.approve(pending.approvalId)).isNull()
+        assertThat(decisionRepository.claimForExecution(decisionId)?.status).isEqualTo(GuardrailStatus.EXECUTING)
+        assertThat(decisionRepository.claimForExecution(decisionId)).isNull()
+        assertThat(decisionRepository.updateStatus(decisionId, GuardrailStatus.REPROCESSED, "Published.")).isTrue()
+        assertThat(decisionRepository.findById(decisionId)?.status).isEqualTo(GuardrailStatus.REPROCESSED)
+    }
+
     private fun testMessage() =
         DlqMessage(
             id = DlqMessageId(UUID.randomUUID()),
@@ -183,4 +243,22 @@ class PostgresAgentRunRepositoryIntegrationTest {
             receivedAt = Instant.EPOCH,
             status = DlqMessageStatus.RECEIVED,
         )
+
+    private fun investigator(
+        fakeLlm: ProgrammableFakeLlmAdapter,
+        mapper: ObjectMapper,
+    ) = InvestigateDlqMessageService(
+        llmPort = fakeLlm,
+        tools = emptyList(),
+        promptBuilder = InvestigatorPromptBuilder(mapper),
+        decisionParser = JacksonAgentDecisionParser(mapper),
+        clock = Clock.systemUTC(),
+        investigationRuntime =
+            InvestigationRuntime(
+                recorder =
+                    InvestigationRecorder {
+                        PostgresAgentRunRepository(jdbcTemplate, mapper).save(it)
+                    },
+            ),
+    )
 }
